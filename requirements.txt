@@ -1,0 +1,5 @@
+pillow
+pikepdf
+pdfplumber
+playwright
+fonttools
