@@ -35,7 +35,6 @@ else:
     D=os.path.join(R,'docs'); os.makedirs(os.path.join(D,'lib'),exist_ok=True)
     for fn in ('pdf-lib.min.js','fontkit.umd.min.js','pdf.min.js','pdf.worker.min.js'): shutil.copy(f('vendor/'+fn),os.path.join(D,'lib',fn))
     shutil.copy(f('assets/template.pdf'),os.path.join(D,'modele.pdf'))
-    if not os.path.exists(os.path.join(D,'merci.html')): shutil.copy(f('merci.html'),os.path.join(D,'merci.html'))
     dst=os.path.join(D,'index.html')
 open(dst,'w',encoding='utf-8').write(out)
 print(os.path.relpath(dst,R),': %.1f Mo'%(len(out.encode())/1e6))
