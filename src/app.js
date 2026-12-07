@@ -104,7 +104,7 @@ R.welcome=()=>`<div class="hero"><div class="tx"><span class="yr">2027</span><h2
  <h3>À préparer avant de commencer</h3>
  <ul class="prep"><li>Le cachet de votre entreprise en image (photo ou scan : JPG ou PNG)</li><li>La liste de votre personnel qui viendra sur le site (nom, prénom, date d’embauche, type de contrat)</li><li>Si vos intervenants ont des CACES ou habilitations : une copie de chaque justificatif (PDF ou photo) et la date de leur dernière visite médicale</li></ul>
  ${help('<b>Durée : environ 15 à 20 minutes.</b> Une fois commencé, merci de compléter le formulaire <b>jusqu’au bout, en une seule fois</b> : préparez vos documents avant de démarrer et évitez de quitter la page ou d’y revenir plus tard.')}
- ${location.hash==='#activation'?`<div class="final"><b>Activation de l’envoi automatique</b><p class="doc" style="margin:0">Envoie un e-mail de test avec un PDF à ${esc(MAIL_TO)}. Le premier envoi déclenche un e-mail de confirmation du service FormSubmit : cliquez sur le lien qu’il contient.</p><div><button class="btn pri sm" type="button" id="testMail">Envoyer un e-mail de test</button></div><div id="testMsg"></div></div>`:''}
+
  ${hadSaved&&S.max>0?`<p><button class="btn sec sm" type="button" id="restart">Effacer mes réponses et recommencer</button></p>`:''}
  ${lostFiles?help('Certains justificatifs n’avaient pas pu être mémorisés : il faudra les rajouter à l’annexe 3.','warn'):''}`;
 R.p1=()=>`${head('Partie 1','Parties prenantes','Qui sont les deux entreprises concernées par ce plan ?')}
@@ -221,7 +221,7 @@ R.review=()=>`${head('Dernière étape','Vérifiez votre Plan de Prévention','L
  <h3>Une information est erronée ?</h3><p class="doc">Revenez à la section concernée pour la corriger, puis revenez ici : le PDF sera recréé automatiquement.</p>
  <div class="edits">${[['p1','Société'],['p2','Prescriptions'],[STEPS[R0].id,'Risques'],['p4x','Risques complémentaires'],['p8','Signature'],['a2','Personnel (annexe 2)'],['a3','Habilitations (annexe 3)']].map(([id,l])=>`<button type="button" class="btn sec sm" data-goid="${id}">✎ ${l}</button>`).join('')}</div>
  <div class="final"><label class="att" data-f="final" style="margin:0"><input type="checkbox" id="finalBox" ${S.finalAt?'checked':''}> <span>J’atteste que les informations inscrites dans le document ci-joint sont conformes.</span></label>
- <p class="readnote" style="margin:0">En cliquant sur « Télécharger », votre plan est enregistré sur votre appareil et transmis automatiquement par e-mail à Eurexpo Lyon.</p>
+ <div class="help warn" style="margin:0"><span class="i" aria-hidden="true">!</span><div><b>Merci d’envoyer votre PDF à Marie GUETAT, par mail à <a href="mailto:marie.guetat@gl-events.com">marie.guetat@gl-events.com</a></b></div></div>
  <div><button type="button" class="btn dl" id="dlBtn" aria-disabled="${S.finalAt?'false':'true'}">⬇ Télécharger</button></div><div id="dlMsg"></div></div>`;
 
 /* ================= Navigation ================= */
@@ -263,8 +263,6 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.id==='addX'){S.extra.push({domaine:'',nature:'',mesures:'',rep:''});save();render(false)}
  else if(d.delx!=null){S.extra.splice(+d.delx,1);if(!S.extra.length)S.extra.push({domaine:'',nature:'',mesures:'',rep:''});invalidateFinal();save();render(false)}
  else if(b.id==='fixEff'){S.presc.effectif=String(nbA2());invalidateFinal();save();render(false);toast('Effectif maximum mis à jour : '+nbA2())}
- else if(b.id==='testMail'){testMail()}
- else if(b.id==='retryMail'){sendAndReport(lastPdf)}
  else if(b.id==='add2'){S.a2.rows.push(newA2());save();render(false);focusLast('a2')}
  else if(d.del2!=null){S.a2.rows.splice(+d.del2,1);invalidateFinal();save();render(false)}
  else if(b.id==='add3'){S.a3.rows.push(newA3());save();render(false);focusLast('a3')}
@@ -348,38 +346,11 @@ async function download(again){const box=$('.final .att');if(!S.finalAt){box.cla
   lastPdf={bytes,name};
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   btn.textContent='⬇ Télécharger';if(again)return;
-  $('#dlMsg').innerHTML=`<div class="done"><div class="big"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div><h2 style="color:var(--g9);margin:0 0 8px">Bravo, c’est terminé !</h2><p>Votre Plan de Prévention <b>${esc(name)}</b> a été téléchargé.</p><div id="mailState"></div><p class="readnote">Le fichier n’apparaît pas ? Regardez dans votre dossier « Téléchargements » ou <button type="button" class="btn sec sm" id="again">téléchargez-le à nouveau</button></p></div>`;
-  confetti();sendAndReport(lastPdf)}catch(e){console.error(e);btn.textContent='⬇ Télécharger';toast('Erreur lors de la création du PDF.')}}
-/* ===== Envoi automatique par e-mail (FormSubmit : formulaire classique dans un cadre caché, confirmation par merci.html) ===== */
-function sendMail(bytes,name,fields){return new Promise(res=>{
- if(bytes.length>9.5*1024*1024)return res('trop');
- let fin=false;const id='fs'+Date.now(),fr=document.createElement('iframe');fr.name=id;fr.title='envoi';fr.style.display='none';document.body.appendChild(fr);
- const f=document.createElement('form');f.method='POST';f.enctype='multipart/form-data';f.action='https://formsubmit.co/'+MAIL_TO;f.target=id;f.style.display='none';
- const add=(n,v)=>{const i=document.createElement('input');i.type='hidden';i.name=n;i.value=v;f.appendChild(i)};
- add('_captcha','false');add('_template','table');add('_next',new URL('merci.html',location.href).href);Object.entries(fields).forEach(([k,v])=>add(k,v));
- try{const fi=document.createElement('input');fi.type='file';fi.name='attachment';const dt=new DataTransfer();dt.items.add(new File([bytes],name,{type:'application/pdf'}));fi.files=dt.files;f.appendChild(fi)}catch(e){return res('fichier')}
- document.body.appendChild(f);
- const done=v=>{if(fin)return;fin=true;window.removeEventListener('message',onm);clearTimeout(to);setTimeout(()=>{f.remove();fr.remove()},2000);res(v)};
- const onm=e=>{if(e.data==='pprv-envoye')done('ok')};window.addEventListener('message',onm);
- const to=setTimeout(()=>done('delai'),45000);
- fr.addEventListener('load',()=>{let blank=false;try{blank=fr.contentWindow.location.href==='about:blank'}catch(e){}if(!blank)setTimeout(()=>done('nonconf'),3000)});
- try{f.submit()}catch(e){done('erreur')}})}
-async function sendAndReport(p){const el=$('#mailState');if(!el||!p)return;
- el.innerHTML=`<div class="gen" style="padding:10px"><span class="spin"></span> Transmission de votre plan à Eurexpo Lyon…</div>`;
- const fields={_subject:`PPRV 2027 – ${S.ent.societe}`,'Société':S.ent.societe,'Adresse':S.ent.adresse,'Signataire':`${S.sign8.nom} – ${S.sign8.qualite}`,email:S.sign8.email,'Responsable de site':`${S.presc.respNom} – ${S.presc.respTel}`,'Effectif maximum':S.presc.effectif,'Personnel déclaré (annexe 2)':String(nbA2()),'Personnel habilité (annexe 3)':S.a3.concerne==='oui'?String(S.a3.rows.length):'RAS','Identifiant du document':S.docId||'','Fichier':p.name};
- const r=await sendMail(p.bytes,p.name,fields);
- if(r==='ok'){el.innerHTML=`<div class="help" style="justify-content:center;text-align:left"><span class="i" aria-hidden="true">✓</span><div><b>Votre Plan de Prévention a bien été transmis à Eurexpo Lyon.</b> Conservez le PDF téléchargé pour vos archives.</div></div>`;return}
- const why=r==='trop'?'Le document est trop volumineux pour l’envoi automatique (10 Mo maximum).':'L’envoi automatique n’a pas pu être confirmé.';
- el.innerHTML=`<div class="help warn" style="text-align:left"><span class="i" aria-hidden="true">!</span><div><b>${why}</b><br>Merci d’envoyer le PDF téléchargé par e-mail à <b>${esc(MAIL_TO)}</b> (en pièce jointe).<div class="sigtools"><a class="btn pri sm" href="mailto:${MAIL_TO}?subject=${encodeURIComponent('PPRV 2027 – '+S.ent.societe)}&body=${encodeURIComponent('Bonjour,\n\nVeuillez trouver ci-joint notre Plan de Prévention 2027 complété et signé.\n\nCordialement,\n'+S.sign8.nom+' – '+S.ent.societe)}" style="text-decoration:none">Écrire l’e-mail</a>${r!=='trop'?'<button type="button" class="btn sec sm" id="retryMail">Réessayer l’envoi automatique</button>':''}</div></div></div>`}
-async function testMail(){const m=$('#testMsg');m.innerHTML='<div class="gen" style="padding:8px"><span class="spin"></span> Envoi…</div>';
- const d=await PDFLib.PDFDocument.create();const p=d.addPage([420,200]);p.drawText('Test - envoi automatique du formulaire PPRV 2027',{x:20,y:100,size:12});const b=await d.save();
- const r=await sendMail(b,'test_PPRV_2027.pdf',{_subject:'TEST – Formulaire PPRV 2027',Message:'E-mail de test du formulaire Plan de Prévention 2027.'});
- m.innerHTML=r==='ok'?help('<b>Envoi confirmé.</b> Vérifiez la boîte '+esc(MAIL_TO)+' (et les indésirables).'):help('<b>Envoi non confirmé.</b> Si c’est le premier envoi, un e-mail d’activation FormSubmit a dû arriver dans la boîte '+esc(MAIL_TO)+' : cliquez sur son lien, puis relancez ce test. Sinon, le réseau utilisé bloque peut-être formsubmit.co : essayez depuis un autre réseau (4G).','warn')}
+  $('#dlMsg').innerHTML=`<div class="done"><div class="big"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div><h2 style="color:var(--g9);margin:0 0 8px">Bravo, c’est terminé !</h2><p>Votre Plan de Prévention <b>${esc(name)}</b> a été téléchargé.</p><div class="help warn" style="text-align:left"><span class="i" aria-hidden="true">!</span><div><b>Merci d’envoyer votre PDF à Marie GUETAT, par mail à <a href="mailto:marie.guetat@gl-events.com">marie.guetat@gl-events.com</a></b></div></div><p class="readnote">Le fichier n’apparaît pas ? Regardez dans votre dossier « Téléchargements » ou <button type="button" class="btn sec sm" id="again">téléchargez-le à nouveau</button></p></div>`;
+  confetti()}catch(e){console.error(e);btn.textContent='⬇ Télécharger';toast('Erreur lors de la création du PDF.')}}
 function confetti(){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;const c=document.createElement('canvas');c.className='confetti';document.body.appendChild(c);const x=c.getContext('2d');c.width=innerWidth;c.height=innerHeight;const cols=['#00AB89','#004B46','#ffd200','#d90f0f','#1565c0'];const ps=Array.from({length:140},()=>({x:Math.random()*c.width,y:-20-Math.random()*c.height*.5,vx:(Math.random()-.5)*3,vy:2+Math.random()*3,r:Math.random()*6.3,c:cols[Math.random()*5|0],s:5+Math.random()*6}));let t=0;(function f(){x.clearRect(0,0,c.width,c.height);ps.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.r+=.1;x.save();x.translate(p.x,p.y);x.rotate(p.r);x.fillStyle=p.c;x.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);x.restore()});if(++t<220)requestAnimationFrame(f);else c.remove()})()}
 
 /* adresse de retour (à personnaliser) */
-/* adresse qui reçoit les plans complétés */
-const MAIL_TO='marie.guetat@gl-events.com';
 window.addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(()=>{if(document.getElementById('sig_sign8')||document.getElementById('sig_a2'))bindSig()},200)});
 if(LAYOUT.riskRows.length!==RISKS.length)console.error(`Incohérence : ${RISKS.length} risques dans data.js mais ${LAYOUT.riskRows.length} lignes dans le modèle PDF (layout.json).`);
 render(false);
