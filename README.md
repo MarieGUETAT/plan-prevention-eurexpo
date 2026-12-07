@@ -3,7 +3,7 @@
 Formulaire en ligne qui guide les prestataires pas à pas et génère automatiquement le **Plan de Prévention 2027** au format PDF, avec la charte graphique du document officiel.
 
 - Site statique dans `docs/` (sans serveur, sans base de données), publié par GitHub Pages.
-- Les saisies restent dans le navigateur du prestataire ; seul le PDF final est transmis par e-mail à Eurexpo Lyon (voir ci-dessous).
+- Aucune donnée n'est envoyée sur internet : le prestataire télécharge son PDF et l'envoie lui-même par e-mail.
 - Fonctionne sur ordinateur, tablette et smartphone.
 
 ## Mettre le formulaire en ligne avec GitHub Pages
@@ -19,19 +19,9 @@ Formulaire en ligne qui guide les prestataires pas à pas et génère automatiqu
 
 Version en un seul fichier : `python outils/construire_app.py --autonome` produit `PPRV_2027_Eurexpo_formulaire.html`, à déposer sur n'importe quel hébergement web (site d'Eurexpo, intranet…) ; elle fonctionne aussi hors ligne.
 
-## Envoi automatique des plans par e-mail
+## Retour des plans complétés
 
-Au clic sur « Télécharger », le PDF est enregistré chez le prestataire **et** envoyé automatiquement à l'adresse définie dans `src/app.js` :
-
-```js
-const MAIL_TO='marie.guetat@gl-events.com';
-```
-
-L'envoi passe par le service gratuit [FormSubmit](https://formsubmit.co) (pièces jointes jusqu'à 10 Mo, non conservées par le service). Le formulaire n'annonce « transmis » qu'après confirmation (page `docs/merci.html`) ; sinon il demande au prestataire d'envoyer le PDF lui-même à cette adresse.
-
-**Activation (une seule fois, avant de diffuser le lien)** : ouvrez `https://marieguetat.github.io/plan-prevention-eurexpo/#activation`, cliquez sur « Envoyer un e-mail de test », puis sur le lien de confirmation reçu de FormSubmit. Tant que l'adresse n'est pas confirmée, les PDF envoyés sont perdus. Après activation, FormSubmit propose un alias aléatoire à mettre dans `MAIL_TO` à la place de l'adresse (pour qu'elle n'apparaisse pas dans le code de la page).
-
-Pour changer d'adresse, modifiez `MAIL_TO`, reconstruisez le site (`python outils/construire_app.py`) et refaites l'activation.
+À la fin du formulaire, le prestataire télécharge son PDF et le message suivant lui demande de l'envoyer : « Merci d'envoyer votre PDF à Marie GUETAT, par mail à marie.guetat@gl-events.com ». Ce texte se modifie dans `src/app.js`.
 
 ## Mettre à jour le document Word
 
@@ -58,8 +48,8 @@ Les annexes 4 et 5 (modèles à compléter à la main) sont mises en page sépar
 
 | Dossier / fichier | Rôle |
 |---|---|
-| `docs/` | Le site publié : `index.html`, bibliothèques `lib/`, `modele.pdf`, `merci.html` (confirmation d'envoi) |
-| `src/app.js` | Parcours, validations, signature, aperçu, téléchargement et envoi par e-mail |
+| `docs/` | Le site publié : `index.html`, bibliothèques `lib/`, `modele.pdf` (généré, ne pas modifier à la main) |
+| `src/app.js` | Parcours, validations, signature, aperçu et téléchargement |
 | `src/data.js` | Risques de la partie 4, zones 3.2/3.3, pictogrammes |
 | `src/pdfgen.js` | Remplissage du PDF à partir du modèle |
 | `src/shell.html` | Mise en page et styles du formulaire |
