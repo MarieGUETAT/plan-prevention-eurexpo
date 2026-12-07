@@ -100,7 +100,7 @@ async function build(S,meta){
   a2rows.slice(c*A2_ROWS,(c+1)*A2_ROWS).forEach((r,i)=>{const top=A2_TOP+i*A2_H,bot=top+A2_H,C=A2_COLS;
    box(p,r.nom.toUpperCase(),C[0],C[1],top,bot,{size:9});box(p,r.prenom,C[1],C[2],top,bot,{size:9});
    box(p,fmtD(r.embauche),C[2],C[3],top,bot,{size:9,align:'c'});
-   box(p,r.contrat==='CDD'?`CDD – fin ${fmtD(r.fin)}`:r.contrat,C[3],C[4],top,bot,{size:9,align:'c'})});
+   box(p,(r.contrat==='Autre'?(r.contratAutre||'Autre'):r.contrat==='Apprentissage'?'Apprentissage':r.contrat==='Professionnalisation'?'Contrat pro.':r.contrat)+(r.contrat!=='CDI'&&r.fin?` – fin ${fmtD(r.fin)}`:''),C[3],C[4],top,bot,{size:9,align:'c'})});
  }
 
  // ---------- Annexe 3 ----------

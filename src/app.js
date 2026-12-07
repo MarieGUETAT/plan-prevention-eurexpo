@@ -7,8 +7,12 @@ const fmtD=d=>{if(!d)return'';const[y,m,dd]=d.split('-');return `${dd}/${m}/${y}
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function tzTxt(d=new Date()){const o=-d.getTimezoneOffset(),s=o>=0?'+':'-',a=Math.abs(o);return `UTC${s}${pad(Math.floor(a/60))}:${pad(a%60)}`}
 const stamp=(d=new Date())=>`${d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric'})} à ${d.toLocaleTimeString('fr-FR')} (${tzTxt(d)})`;
-const newA2=()=>({nom:'',prenom:'',embauche:'',contrat:'CDI',fin:''});
-const newA3=()=>({nom:'',prenom:'',fonction:'',type:'',precision:'',obtention:'',visite:'',file:null});
+const pid=()=>'p'+Math.random().toString(36).slice(2,9);
+const newA2=()=>({id:pid(),nom:'',prenom:'',embauche:'',contrat:'CDI',contratAutre:'',fin:''});
+const newA3=()=>({pid:'',nom:'',prenom:'',fonction:'',type:'',precision:'',obtention:'',visite:'',file:null});
+const CONTRATS=[['CDI','CDI'],['CDD','CDD'],['Intérim','Intérim'],['Stage','Stage'],['Apprentissage','Contrat d’apprentissage'],['Professionnalisation','Contrat de professionnalisation'],['Autre','Autre (à préciser)']];
+const nbA2=()=>S.a2.rows.filter(r=>(r.nom||'').trim()||(r.prenom||'').trim()).length;
+function syncA3(){const m=new Map(S.a2.rows.map(r=>[r.id,r]));S.a3.rows.forEach(r=>{const p=m.get(r.pid);if(p){r.nom=p.nom;r.prenom=p.prenom}else{r.pid='';r.nom='';r.prenom=''}})}
 function fresh(){return{v:1,cur:0,max:0,att:{},
  ent:{societe:'',adresse:'',representant:'',qualite:''},
  presc:{nature:'',zone:'',respNom:'',respTel:'',effectif:'',st:'',stNom:''},
@@ -18,10 +22,8 @@ function fresh(){return{v:1,cur:0,max:0,att:{},
  a3:{concerne:'',rows:[]}}}
 let S=fresh(),hadSaved=false,saveT=null,lostFiles=false,resumeAt=1;
 try{const raw=localStorage.getItem(KEY);if(raw){const o=JSON.parse(raw);if(o&&o.v===1){S=Object.assign(fresh(),o);hadSaved=true;
- S.a3.rows.forEach(r=>{if(r.file&&r.file.lost){r.file=null;lostFiles=true}});if(S.risks.length!==RISKS.length)S.risks=RISKS.map((_,i)=>S.risks[i]||'');resumeAt=Math.max(1,S.cur);S.cur=0}}}catch(e){}
-function save(){clearTimeout(saveT);saveT=setTimeout(()=>{const info=document.getElementById('saveInfo');
- try{localStorage.setItem(KEY,JSON.stringify(S));info.textContent='Vos réponses sont enregistrées automatiquement sur cet appareil.'}
- catch(e){try{const L=JSON.parse(JSON.stringify(S));L.a3.rows.forEach(r=>{if(r.file)r.file={name:r.file.name,lost:true}});localStorage.setItem(KEY,JSON.stringify(L));info.textContent='Réponses enregistrées. Les justificatifs ne peuvent pas être mémorisés : gardez la page ouverte jusqu’au téléchargement.'}catch(e2){info.textContent='Enregistrement automatique indisponible : gardez cette page ouverte jusqu’au téléchargement.'}}},350)}
+ S.a3.rows.forEach(r=>{if(r.file&&r.file.lost){r.file=null;lostFiles=true}});if(S.risks.length!==RISKS.length)S.risks=RISKS.map((_,i)=>S.risks[i]||'');S.a2.rows.forEach(r=>{if(!r.id)r.id=pid();if(r.contratAutre==null)r.contratAutre=''});S.a3.rows.forEach(r=>{if(r.pid==null){const m=S.a2.rows.find(x=>x.nom.trim().toLowerCase()===(r.nom||'').trim().toLowerCase()&&x.prenom.trim().toLowerCase()===(r.prenom||'').trim().toLowerCase());r.pid=m?m.id:''}});resumeAt=Math.max(1,S.cur);S.cur=0}}}catch(e){}
+function save(){clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){try{const L=JSON.parse(JSON.stringify(S));L.a3.rows.forEach(r=>{if(r.file)r.file={name:r.file.name,lost:true}});localStorage.setItem(KEY,JSON.stringify(L))}catch(e2){}}},350)}
 const get=(p)=>p.split('.').reduce((o,k)=>o==null?o:o[k],S);
 function set(p,v){const ks=p.split('.'),last=ks.pop();const o=ks.reduce((o,k)=>o[k],S);o[last]=v;invalidateFinal();save()}
 function invalidateFinal(){S.finalAt='';pdfCache=null}
@@ -63,14 +65,15 @@ function validate(i){const s=STEPS[i],e=[];const need=(k,cond,msg)=>{if(!cond)e.
  if(s.risk!=null&&!S.risks[s.risk])e.push(['risk','Répondez « Oui » ou « Non » pour continuer.']);
  switch(s.id){
  case'p1':{const x=S.ent;need('ent.societe',x.societe.trim(),'Indiquez le nom de votre société.');need('ent.adresse',x.adresse.trim(),'Indiquez l’adresse.');need('ent.representant',x.representant.trim(),'Indiquez le nom du représentant.');need('ent.qualite',x.qualite.trim(),'Indiquez sa fonction.');break}
- case'p2':{const x=S.presc;need('presc.nature',x.nature.trim(),'Décrivez la nature de l’opération.');need('presc.zone',x.zone.trim(),'Indiquez la zone de travaux.');need('presc.respNom',x.respNom.trim(),'Indiquez le nom du responsable.');need('presc.respTel',telOk(x.respTel),'Indiquez un numéro de téléphone valide (10 chiffres).');need('presc.effectif',Number(x.effectif)>=1,'Indiquez un effectif (1 ou plus).');need('presc.st',x.st,'Répondez par Oui ou Non.');if(x.st==='oui')need('presc.stNom',x.stNom.trim(),'Indiquez le nom du ou des sous-traitants.');break}
+ case'p2':{const x=S.presc;need('presc.nature',x.nature.trim(),'Décrivez la nature de l’opération.');need('presc.zone',x.zone.trim(),'Indiquez la zone de travaux.');need('presc.respNom',x.respNom.trim(),'Indiquez le nom du responsable.');need('presc.respTel',telOk(x.respTel),'Indiquez un numéro de téléphone valide (10 chiffres).');need('presc.effectif',Number(x.effectif)>=Math.max(1,nbA2()),nbA2()>0?`L’effectif maximum doit être au moins égal au nombre de salariés listés en annexe 2 (${nbA2()}).`:'Indiquez un effectif (1 ou plus).');need('presc.st',x.st,'Répondez par Oui ou Non.');if(x.st==='oui')need('presc.stNom',x.stNom.trim(),'Indiquez le nom du ou des sous-traitants.');break}
  case'p4x':S.extra.forEach((x,j)=>{if(x.domaine||x.nature||x.mesures||x.rep){need(`extra.${j}.domaine`,x.domaine.trim(),'Indiquez le domaine.');need(`extra.${j}.rep`,x.rep,'Répondez Oui ou Non.')}});break;
  case'p8':{const x=S.sign8;need('sign8.nom',x.nom.trim(),'Indiquez le nom du signataire.');need('sign8.qualite',x.qualite.trim(),'Indiquez la qualité du signataire.');need('sign8.email',mailOk(x.email),'Indiquez une adresse e-mail valide.');need('sign8.cachet',x.cachet||x.noCachet,'Ajoutez le cachet de l’entreprise (ou cochez « pas de cachet »).');need('sign8.sig',x.sig,'Signez dans le cadre.');need('sign8.consent',x.consent,'Cochez la case de consentement.');break}
  case'a2':{const x=S.a2;need('a2.soussigne',x.soussigne.trim(),'Indiquez votre nom.');need('a2.qualite',x.qualite.trim(),'Indiquez votre qualité.');need('a2.entreprise',x.entreprise.trim(),'Indiquez l’entreprise.');need('a2.faitA',x.faitA.trim(),'Indiquez la ville.');need('a2.le',isDate(x.le),'Indiquez la date.');need('a2.cachet',x.cachet||x.noCachet,'Ajoutez le cachet (ou cochez « pas de cachet »).');need('a2.sig',x.sig,'Signez dans le cadre.');
   if(!x.rows.length)e.push(['rows','Ajoutez au moins une personne.']);
-  x.rows.forEach((r,j)=>{const p=`a2.rows.${j}.`;need(p+'nom',r.nom.trim(),'Nom requis');need(p+'prenom',r.prenom.trim(),'Prénom requis');need(p+'embauche',notFuture(r.embauche),'Date requise (passée)');if(r.contrat==='CDD')need(p+'fin',isDate(r.fin)&&r.fin>=r.embauche,'Date de fin requise')});break}
+  x.rows.forEach((r,j)=>{const p=`a2.rows.${j}.`;need(p+'nom',r.nom.trim(),'Nom requis');need(p+'prenom',r.prenom.trim(),'Prénom requis');need(p+'embauche',notFuture(r.embauche),'Date requise (passée)');if(r.contrat==='CDD')need(p+'fin',isDate(r.fin)&&r.fin>=r.embauche,'Date de fin requise');else if(r.fin)need(p+'fin',isDate(r.fin)&&r.fin>=r.embauche,'Date de fin incohérente');if(r.contrat==='Autre')need(p+'contratAutre',(r.contratAutre||'').trim(),'Précisez le type de contrat')});
+  if(nbA2()>Number(S.presc.effectif||0))e.push(['effectif',`Vous avez listé ${nbA2()} personnes alors que l’effectif maximum déclaré en partie 2 est de ${Number(S.presc.effectif||0)}. Augmentez l’effectif (bouton ci-dessus) ou réduisez la liste.`]);break}
  case'a3':{const x=S.a3;need('a3.concerne',x.concerne,'Répondez par Oui ou Non.');if(x.concerne==='oui'){if(!x.rows.length)e.push(['rows','Ajoutez au moins une personne.']);
-  x.rows.forEach((r,j)=>{const p=`a3.rows.${j}.`;need(p+'nom',r.nom.trim(),'Nom requis');need(p+'prenom',r.prenom.trim(),'Prénom requis');need(p+'fonction',r.fonction.trim(),'Fonction requise');need(p+'type',r.type,'Type requis');if(r.type==='autre')need(p+'precision',r.precision.trim(),'Précisez l’habilitation');need(p+'obtention',notFuture(r.obtention),'Date requise (passée)');need(p+'visite',notFuture(r.visite),'Date de visite médicale obligatoire');need(p+'file',r.file&&r.file.data,'Justificatif obligatoire')})}break}
+  syncA3();x.rows.forEach((r,j)=>{const p=`a3.rows.${j}.`;need(p+'pid',r.pid,'Choisissez le salarié dans la liste');need(p+'fonction',r.fonction.trim(),'Fonction requise');need(p+'type',r.type,'Type requis');if(r.type==='autre')need(p+'precision',r.precision.trim(),'Précisez l’habilitation');need(p+'obtention',notFuture(r.obtention),'Date requise (passée)');need(p+'visite',notFuture(r.visite),'Date de visite médicale obligatoire');need(p+'file',r.file&&r.file.data,'Justificatif obligatoire')})}break}
  }
  return e}
 const stepOk=i=>validate(i).length===0;
@@ -97,10 +100,11 @@ const R={};
 R.welcome=()=>`<div class="hero"><div class="tx"><span class="yr">2027</span><h2>Plan de prévention prestataire</h2><p>Bienvenue ! Ce formulaire vous guide pas à pas pour compléter le Plan de Prévention annuel de SEPEL EUREXPO. À la fin, votre document officiel est créé automatiquement au format PDF.</p>
  <button class="btn dl" type="button" data-go="next">${hadSaved&&S.max>0?'Reprendre où j’en étais →':'Commencer →'}</button></div><div class="ph" role="img" aria-label="Entrée d’Eurexpo Lyon de nuit"></div></div>
  <h3>Comment ça marche ?</h3>
- <ol class="how"><li><b>Je lis</b>Les règles de sécurité du site, une page à la fois.</li><li><b>Je réponds</b>Oui ou Non aux ${RISKS.length} risques, et je complète mes informations.</li><li><b>Je signe</b>Avec la souris ou le doigt, et j’ajoute mon cachet.</li><li><b>Je télécharge</b>Je vérifie le PDF puis je le télécharge.</li></ol>
+ <ol class="how"><li><b>Je lis</b>Les règles de sécurité du site, une page à la fois.</li><li><b>Je réponds</b>Oui ou Non aux ${RISKS.length} risques, et je complète mes informations.</li><li><b>Je signe</b>Avec la souris ou le doigt, et j’ajoute mon cachet.</li><li><b>Je télécharge</b>Je vérifie le PDF puis je le télécharge et l’envoie par mail à Eurexpo Lyon.</li></ol>
  <h3>À préparer avant de commencer</h3>
- <ul class="prep"><li>Le cachet de votre entreprise en image (photo ou scan : JPG ou PNG)</li><li>La liste de votre personnel qui viendra sur le site (nom, prénom, date d’embauche, CDI/CDD)</li><li>Si vos intervenants ont des CACES ou habilitations : une copie de chaque justificatif (PDF ou photo) et la date de leur dernière visite médicale</li></ul>
- ${help('<b>Durée : environ 15 à 20 minutes.</b> Vos réponses sont gardées sur cet appareil : vous pouvez fermer la page et revenir plus tard. Aucune donnée n’est envoyée sur internet : tout reste dans votre navigateur jusqu’au téléchargement du PDF.')}
+ <ul class="prep"><li>Le cachet de votre entreprise en image (photo ou scan : JPG ou PNG)</li><li>La liste de votre personnel qui viendra sur le site (nom, prénom, date d’embauche, type de contrat)</li><li>Si vos intervenants ont des CACES ou habilitations : une copie de chaque justificatif (PDF ou photo) et la date de leur dernière visite médicale</li></ul>
+ ${help('<b>Durée : environ 15 à 20 minutes.</b> Une fois commencé, merci de compléter le formulaire <b>jusqu’au bout, en une seule fois</b> : préparez vos documents avant de démarrer et évitez de quitter la page ou d’y revenir plus tard.')}
+ ${location.hash==='#activation'?`<div class="final"><b>Activation de l’envoi automatique</b><p class="doc" style="margin:0">Envoie un e-mail de test avec un PDF à ${esc(MAIL_TO)}. Le premier envoi déclenche un e-mail de confirmation du service FormSubmit : cliquez sur le lien qu’il contient.</p><div><button class="btn pri sm" type="button" id="testMail">Envoyer un e-mail de test</button></div><div id="testMsg"></div></div>`:''}
  ${hadSaved&&S.max>0?`<p><button class="btn sec sm" type="button" id="restart">Effacer mes réponses et recommencer</button></p>`:''}
  ${lostFiles?help('Certains justificatifs n’avaient pas pu être mémorisés : il faudra les rajouter à l’annexe 3.','warn'):''}`;
 R.p1=()=>`${head('Partie 1','Parties prenantes','Qui sont les deux entreprises concernées par ce plan ?')}
@@ -115,6 +119,7 @@ R.p2=()=>`${head('Partie 2','Prescriptions générales','Décrivez votre interve
  ${field('presc.zone','Zone de travaux',{ph:'Ex : Halls 1 à 6, bureaux, totalité du parc…'})}
  <div class="grid2">${field('presc.respNom','Nom du responsable de site')}${field('presc.respTel','Téléphone du responsable',{type:'tel',ac:'tel',mode:'tel',ph:'06 12 34 56 78'})}</div>
  <div class="grid2">${field('presc.effectif','Effectif maximum présent sur site',{type:'number',min:1,mode:'numeric',ph:'Ex : 4'})}<div></div></div>
+ ${help('<b>Effectif maximum :</b> il doit être <b>au moins égal au nombre de salariés que vous listerez en annexe 2</b> (personnel autorisé à venir sur le site). Vous pouvez indiquer plus de personnes, mais jamais moins.')}
  <div class="f"><span class="lab">Faites-vous appel à un sous-traitant ?<span class="req"> *</span></span></div>${ynBtns('presc.st')}
  ${S.presc.st==='oui'?field('presc.stNom','Nom du ou des sous-traitants',{ph:'Ex : Société Martin Levage'})+help('Tout sous-traitant doit être déclaré à SEPEL EUREXPO (loi n° 75-1334 du 31 décembre 1975). Un modèle de déclaration de sous-traitance est inclus dans le document final (Annexe 5).'):''}`;
 R.p31=()=>`${head('Partie 3','Inspection commune','Les parties prenantes déclarent avoir procédé avant le début des travaux à l’inspection commune sur les lieux de travail des installations qui s’y trouvent, et avoir pris connaissance des points suivants :')}
@@ -187,25 +192,26 @@ R.a2=()=>{const x=S.a2;if(!x.soussigne)x.soussigne=S.sign8.nom;if(!x.qualite)x.q
  return `${head('Annexe 2','Liste du personnel habilité à se rendre sur site','Listez toutes les personnes de votre entreprise qui interviendront à Eurexpo en 2027.')}
  <div class="grid2">${field('a2.soussigne','Je soussigné(e)')}${field('a2.qualite','Agissant en qualité de')}</div>${field('a2.entreprise','Pour l’entreprise')}
  ${help('Je certifie que la liste ci-dessous est celle de mon personnel et m’engage à communiquer à SEPEL Eurexpo toute nouvelle personne intervenant pour mon compte au cours de l’année à venir. J’atteste que le personnel listé a été informé des instructions définies dans le plan de prévention et le règlement intérieur du site d’Eurexpo Lyon.')}
- <h3>Personnel <span class="count">(${x.rows.length} ${x.rows.length>1?'personnes':'personne'})</span></h3>
+ <h3>Personnel <span class="count">(${nbA2()} ${nbA2()>1?'personnes':'personne'} / effectif maximum : ${Number(S.presc.effectif||0)})</span></h3>
+ <div class="f" data-f="effectif">${help(`Votre effectif maximum déclaré en partie 2 est de <b>${Number(S.presc.effectif||0)}</b> personne(s). Le nombre de salariés listés ci-dessous ne peut pas le dépasser.${nbA2()>Number(S.presc.effectif||0)?` <br><button type="button" class="btn pri sm" id="fixEff" style="margin-top:8px">Porter l’effectif maximum à ${nbA2()}</button>`:''}`,nbA2()>Number(S.presc.effectif||0)?'warn':'')}<span class="msg" role="alert"></span></div>
  <div class="rowtools"><button type="button" class="btn lite sm" id="paste2">Coller une liste depuis Excel</button></div>
  <div data-f="rows"><span class="msg" role="alert" style="color:var(--red);font-weight:600"></span></div>
  ${x.rows.map((r,j)=>`<div class="person" data-f="a2.rows.${j}"><div class="hd"><b>Personne ${j+1}</b>${x.rows.length>1?`<button type="button" class="del" data-del2="${j}">Supprimer</button>`:''}</div><div class="p4">
   ${field(`a2.rows.${j}.nom`,'Nom')}${field(`a2.rows.${j}.prenom`,'Prénom')}${field(`a2.rows.${j}.embauche`,'Date d’embauche',{type:'date',max:today()})}
-  ${field(`a2.rows.${j}.contrat`,'Contrat',{type:'select',opts:[['CDI','CDI'],['CDD','CDD']]})}</div>${r.contrat==='CDD'?`<div class="p4">${field(`a2.rows.${j}.fin`,'Date de fin du CDD',{type:'date'})}</div>`:''}</div>`).join('')}
+  ${field(`a2.rows.${j}.contrat`,'Contrat',{type:'select',opts:CONTRATS})}</div>${r.contrat!=='CDI'?`<div class="p4">${r.contrat==='Autre'?field(`a2.rows.${j}.contratAutre`,'Type de contrat',{ph:'Ex : contrat saisonnier'}):''}${field(`a2.rows.${j}.fin`,r.contrat==='CDD'?'Date de fin du CDD':'Date de fin du contrat',{type:'date',req:r.contrat==='CDD',hint:r.contrat==='CDD'?'':'Facultatif'})}</div>`:''}</div>`).join('')}
  <button type="button" class="btn lite" id="add2">+ Ajouter une personne</button>
  <h3>Fait à … le …</h3><div class="grid2">${field('a2.faitA','Fait à',{ph:'Ville'})}${field('a2.le','Le',{type:'date'})}</div>
  ${stampHTML('a2')}${sigHTML('a2',true)}`};
-R.a3=()=>{const x=S.a3;return `${head('Annexe 3','Liste du personnel soumis à habilitation')}
+R.a3=()=>{const x=S.a3;syncA3();const opts=S.a2.rows.filter(r=>r.nom.trim()||r.prenom.trim()).map(r=>[r.id,`${r.nom.toUpperCase()} ${r.prenom}`]);return `${head('Annexe 3','Liste du personnel soumis à habilitation')}
  <p class="q" style="font-size:clamp(20px,2.4vw,24px)">Vos intervenants sur le site d’EUREXPO exercent-ils une activité soumise à habilitation (CACES, habilitations électriques, etc.) ?</p>${ynBtns('a3.concerne')}
  ${x.concerne==='non'?help('Parfait : « RAS » (rien à signaler) sera inscrit dans l’annexe 3. Cliquez sur « Suivant ».'):''}
- ${x.concerne==='oui'?`${help('<b>Pour chaque personne</b> : une copie de l’habilitation ou du CACES (PDF ou photo) et la date de la dernière visite médicale sont <b>obligatoires</b>. Les justificatifs seront joints à la fin du PDF. Une ligne par habilitation : utilisez « + Autre habilitation » si une personne en a plusieurs.','warn')}
+ ${x.concerne==='oui'?`${help('<b>Ne déclarez que les salariés ayant des habilitations en cours de validité et susceptibles d’intervenir sur le site Eurexpo Lyon.</b> Chaque personne doit d’abord figurer dans la liste du personnel de l’annexe 2 : choisissez-la dans la liste déroulante. Si elle n’y figure pas, <button type="button" class="del" style="padding:0;min-height:0;color:var(--g9);text-decoration:underline" data-goid="a2">ajoutez-la d’abord à l’annexe 2</button>.')}${help('<b>Pour chaque personne</b> : une copie de l’habilitation ou du CACES (PDF ou photo) et la date de la dernière visite médicale sont <b>obligatoires</b>. Les justificatifs seront joints à la fin du PDF. Une ligne par habilitation : utilisez « + Autre habilitation » si une personne en a plusieurs.','warn')}
  <div data-f="rows"><span class="msg" role="alert" style="color:var(--red);font-weight:600"></span></div>
  ${x.rows.map((r,j)=>{const old=isDate(r.visite)&&(new Date(r.visite)<new Date(Date.now()-5*365.25*864e5));return `<div class="person" data-f="a3.rows.${j}"><div class="hd"><b>Personne ${j+1}${r.nom?' – '+esc(r.nom.toUpperCase()+' '+r.prenom):''}</b><span><button type="button" class="del" style="color:var(--g9)" data-dup3="${j}">+ Autre habilitation</button><button type="button" class="del" data-del3="${j}">Supprimer</button></span></div>
-  <div class="p3">${field(`a3.rows.${j}.nom`,'Nom')}${field(`a3.rows.${j}.prenom`,'Prénom')}${field(`a3.rows.${j}.fonction`,'Fonction',{ph:'Ex : Électricien'})}</div>
+  <div class="p3"><div style="grid-column:span 2">${field(`a3.rows.${j}.pid`,'Salarié (issu de l’annexe 2)',{type:'select',opts})}</div>${field(`a3.rows.${j}.fonction`,'Fonction',{ph:'Ex : Électricien'})}</div>
   <div class="p3">${field(`a3.rows.${j}.type`,'CACES / Habilitation',{type:'select',opts:HAB_TYPES.map(h=>[h[0],h[1]])})}${field(`a3.rows.${j}.precision`,'Catégorie / niveau',{req:r.type==='autre',ph:r.type==='autre'?'Précisez l’habilitation':'Ex : B1V, Cat. 3…'})}${field(`a3.rows.${j}.obtention`,'Date d’obtention',{type:'date',max:today()})}</div>
   <div class="p3">${field(`a3.rows.${j}.visite`,'Date de la dernière visite médicale',{type:'date',max:today(),hint:'À renouveler tous les 5 ans (2 ans pour les risques SIR)'})}
-  <div class="f" data-f="a3.rows.${j}.file" style="grid-column:span 2"><span class="lab">Justificatif (copie CACES / habilitation)<span class="req"> *</span></span><span class="hint">PDF, JPG ou PNG – 8 Mo maximum</span><div class="drop"><input type="file" accept="application/pdf,image/jpeg,image/png" data-file3="${j}" aria-label="Ajouter le justificatif de la personne ${j+1}"><span class="ico" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#004B46" stroke-width="2"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></svg></span><div><div class="t">${r.file&&r.file.data?'✓ '+esc(r.file.name):'Ajouter le justificatif'}</div><div class="s">${r.file&&r.file.data?'Cliquez pour remplacer':'Cliquez ou déposez le fichier ici'}</div></div></div><span class="msg" role="alert"></span></div></div>
+  <div class="f" data-f="a3.rows.${j}.file" style="grid-column:span 2"><span class="lab">Justificatif (copie CACES / habilitation)<span class="req"> *</span></span><span class="hint">PDF, JPG ou PNG – 3 Mo maximum</span><div class="drop"><input type="file" accept="application/pdf,image/jpeg,image/png" data-file3="${j}" aria-label="Ajouter le justificatif de la personne ${j+1}"><span class="ico" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#004B46" stroke-width="2"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></svg></span><div><div class="t">${r.file&&r.file.data?'✓ '+esc(r.file.name):'Ajouter le justificatif'}</div><div class="s">${r.file&&r.file.data?'Cliquez pour remplacer':'Cliquez ou déposez le fichier ici'}</div></div></div><span class="msg" role="alert"></span></div></div>
   ${old?help('Cette visite médicale date de plus de 5 ans : pensez à la faire renouveler.','warn'):''}</div>`}).join('')}
  <button type="button" class="btn lite" id="add3">+ Ajouter une personne</button>`:''}`};
 R.a6=()=>`${head('Annexe 6','Règlement intérieur','Le règlement intérieur d’EUREXPO s’applique à toute personne présente sur le parc.')}<div class="longread" tabindex="0" aria-label="Texte du règlement intérieur">${REGLEMENT}</div><p class="readnote">Faites défiler le cadre pour lire l’ensemble du règlement.</p>${attest()}`;
@@ -215,6 +221,7 @@ R.review=()=>`${head('Dernière étape','Vérifiez votre Plan de Prévention','L
  <h3>Une information est erronée ?</h3><p class="doc">Revenez à la section concernée pour la corriger, puis revenez ici : le PDF sera recréé automatiquement.</p>
  <div class="edits">${[['p1','Société'],['p2','Prescriptions'],[STEPS[R0].id,'Risques'],['p4x','Risques complémentaires'],['p8','Signature'],['a2','Personnel (annexe 2)'],['a3','Habilitations (annexe 3)']].map(([id,l])=>`<button type="button" class="btn sec sm" data-goid="${id}">✎ ${l}</button>`).join('')}</div>
  <div class="final"><label class="att" data-f="final" style="margin:0"><input type="checkbox" id="finalBox" ${S.finalAt?'checked':''}> <span>J’atteste que les informations inscrites dans le document ci-joint sont conformes.</span></label>
+ <p class="readnote" style="margin:0">En cliquant sur « Télécharger », votre plan est enregistré sur votre appareil et transmis automatiquement par e-mail à Eurexpo Lyon.</p>
  <div><button type="button" class="btn dl" id="dlBtn" aria-disabled="${S.finalAt?'false':'true'}">⬇ Télécharger</button></div><div id="dlMsg"></div></div>`;
 
 /* ================= Navigation ================= */
@@ -244,7 +251,7 @@ let toastT;function toast(m){let t=$('.toast');if(!t){t=document.createElement('
 document.addEventListener('input',e=>{const k=e.target.dataset.k;if(!k)return;const v=e.target.type==='checkbox'?e.target.checked:e.target.value;set(k,v);
  if(k==='sign8.consent')S.sign8.consentAt=v?stamp():'';
  const f=e.target.closest('.f,.att');if(f&&f.classList.contains('bad')){f.classList.remove('bad')}
- if(/\.(contrat|type)$/.test(k)||/noCachet$/.test(k)){render(false)}refreshNext()});
+ if(/\.(contrat|type|pid)$/.test(k)||/noCachet$/.test(k)||k==='presc.effectif'&&STEPS[S.cur].id==='a2'){render(false)}refreshNext()});
 document.addEventListener('change',e=>{if(e.target.id==='attBox'){const id=STEPS[S.cur].id;S.att[id]=e.target.checked?stamp():'';invalidateFinal();save();e.target.closest('.att').classList.remove('bad');refreshNext()}
  if(e.target.id==='finalBox'){S.finalAt=e.target.checked?stamp():'';save();$('#dlBtn').setAttribute('aria-disabled',S.finalAt?'false':'true');e.target.closest('.att').classList.remove('bad')}
  if(e.target.dataset.stamp)onStamp(e.target);if(e.target.dataset.file3!=null)onFile3(e.target)});
@@ -255,10 +262,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.risk){const i=STEPS[S.cur].risk;S.risks[i]=d.risk;invalidateFinal();save();render(false);setTimeout(()=>{if(STEPS[S.cur].risk===i)go(S.cur+1)},380)}
  else if(b.id==='addX'){S.extra.push({domaine:'',nature:'',mesures:'',rep:''});save();render(false)}
  else if(d.delx!=null){S.extra.splice(+d.delx,1);if(!S.extra.length)S.extra.push({domaine:'',nature:'',mesures:'',rep:''});invalidateFinal();save();render(false)}
+ else if(b.id==='fixEff'){S.presc.effectif=String(nbA2());invalidateFinal();save();render(false);toast('Effectif maximum mis à jour : '+nbA2())}
+ else if(b.id==='testMail'){testMail()}
+ else if(b.id==='retryMail'){sendAndReport(lastPdf)}
  else if(b.id==='add2'){S.a2.rows.push(newA2());save();render(false);focusLast('a2')}
  else if(d.del2!=null){S.a2.rows.splice(+d.del2,1);invalidateFinal();save();render(false)}
  else if(b.id==='add3'){S.a3.rows.push(newA3());save();render(false);focusLast('a3')}
- else if(d.dup3!=null){const r=S.a3.rows[+d.dup3];S.a3.rows.splice(+d.dup3+1,0,Object.assign(newA3(),{nom:r.nom,prenom:r.prenom,fonction:r.fonction,visite:r.visite}));save();render(false)}
+ else if(d.dup3!=null){const r=S.a3.rows[+d.dup3];S.a3.rows.splice(+d.dup3+1,0,Object.assign(newA3(),{pid:r.pid,nom:r.nom,prenom:r.prenom,fonction:r.fonction,visite:r.visite}));save();render(false)}
  else if(d.del3!=null){S.a3.rows.splice(+d.del3,1);invalidateFinal();save();render(false)}
  else if(d.unstamp){S[d.unstamp].cachet=null;invalidateFinal();save();render(false)}
  else if(d.clear){clearSig(d.clear)}
@@ -266,7 +276,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.id==='restart'){showDialog(`<h2 style="margin-top:0;color:var(--g9)">Tout effacer ?</h2><p>Toutes vos réponses enregistrées sur cet appareil seront supprimées.</p><div class="sigtools"><button class="btn pri" type="button" id="doReset">Oui, tout effacer</button><button class="btn sec" type="button" data-close>Annuler</button></div>`)}
  else if(b.id==='doReset'){try{localStorage.removeItem(KEY)}catch(_){}S=fresh();hadSaved=false;$('#dlg').close();render()}
  else if(d.close!=null){$('#dlg').close()}
- else if(b.id==='paste2'){showDialog(`<h2 style="margin-top:0;color:var(--g9)">Coller une liste depuis Excel</h2><p>Dans Excel, sélectionnez les colonnes <b>NOM, PRÉNOM, DATE D’EMBAUCHE, CDI/CDD, DATE DE FIN (si CDD)</b>, copiez (Ctrl+C) puis collez ici (Ctrl+V).</p><textarea id="pasteTa" placeholder="DUPONT	Marie	15/03/2019	CDI"></textarea><div class="sigtools"><button class="btn pri" type="button" id="doPaste">Ajouter à la liste</button><button class="btn sec" type="button" data-close>Annuler</button></div>`)}
+ else if(b.id==='paste2'){showDialog(`<h2 style="margin-top:0;color:var(--g9)">Coller une liste depuis Excel</h2><p>Dans Excel, sélectionnez les colonnes <b>NOM, PRÉNOM, DATE D’EMBAUCHE, TYPE DE CONTRAT (CDI, CDD, intérim, stage…), DATE DE FIN</b>, copiez (Ctrl+C) puis collez ici (Ctrl+V).</p><textarea id="pasteTa" placeholder="DUPONT	Marie	15/03/2019	CDI"></textarea><div class="sigtools"><button class="btn pri" type="button" id="doPaste">Ajouter à la liste</button><button class="btn sec" type="button" data-close>Annuler</button></div>`)}
  else if(b.id==='doPaste'){const n=importRows($('#pasteTa').value);$('#dlg').close();render(false);toast(n?`${n} personne(s) ajoutée(s). Vérifiez les dates.`:'Aucune ligne reconnue.')}
  else if(b.classList.contains('zoom')){showDialog(`<img src="data:image/jpeg;base64,${ASSET[d.img]}" alt="" style="width:100%;height:auto;display:block"><div class="sigtools"><button class="btn sec" type="button" data-close>Fermer</button></div>`,true)}
  else if(b.id==='dlBtn'){download()}
@@ -280,7 +290,8 @@ function focusLast(k){const ps=document.querySelectorAll('.person');const p=ps[p
 function showDialog(html,wide){const d=$('#dlg');d.innerHTML=html;d.style.maxWidth=wide?'1100px':'640px';d.showModal()}
 function parseDate(s){s=(s||'').trim();let m;if(m=s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/)){let y=+m[3];if(y<100)y+=2000;return `${y}-${pad(+m[2])}-${pad(+m[1])}`}if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;if(/^\d{5}$/.test(s)){const d=new Date(Date.UTC(1899,11,30)+(+s)*864e5);return `${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}-${pad(d.getUTCDate())}`}return''}
 function importRows(txt){const rows=txt.split(/\r?\n/).map(l=>l.split(/\t|;/).map(c=>c.trim())).filter(c=>c[0]&&!/^nom$/i.test(c[0]));
- const list=rows.map(c=>({nom:c[0]||'',prenom:c[1]||'',embauche:parseDate(c[2]),contrat:/cdd/i.test(c[3]||'')?'CDD':'CDI',fin:parseDate(c[4])}));
+ const kind=t=>{t=(t||'').trim();if(!t||/^cdi$/i.test(t))return['CDI',''];if(/^cdd/i.test(t))return['CDD',''];if(/int[ée]rim/i.test(t))return['Intérim',''];if(/stag/i.test(t))return['Stage',''];if(/apprenti/i.test(t))return['Apprentissage',''];if(/professionnalisation/i.test(t))return['Professionnalisation',''];return['Autre',t]};
+ const list=rows.map(c=>{const [k,o]=kind(c[3]);return {id:pid(),nom:c[0]||'',prenom:c[1]||'',embauche:parseDate(c[2]),contrat:k,contratAutre:o,fin:parseDate(c[4])}});
  S.a2.rows=S.a2.rows.filter(r=>r.nom||r.prenom||r.embauche).concat(list);if(!S.a2.rows.length)S.a2.rows.push(newA2());invalidateFinal();save();return list.length}
 
 /* ================= Images : cachet & justificatifs ================= */
@@ -289,7 +300,7 @@ function loadImg(src){return new Promise((res,rej)=>{const i=new Image();i.onloa
 async function normImg(url,max,keepAlpha){const im=await loadImg(url);const s=Math.min(1,max/Math.max(im.width,im.height));const c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);const x=c.getContext('2d');if(!keepAlpha){x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height)}x.drawImage(im,0,0,c.width,c.height);return keepAlpha?c.toDataURL('image/png'):c.toDataURL('image/jpeg',.86)}
 async function onStamp(inp){const f=inp.files[0];if(!f)return;if(!/^image\/(png|jpeg|webp)$/.test(f.type)){toast('Format non accepté : utilisez une image JPG ou PNG.');return}if(f.size>10*1024*1024){toast('Image trop lourde (10 Mo maximum).');return}
  try{const u=await readURL(f);S[inp.dataset.stamp].cachet=await normImg(u,900,f.type!=='image/jpeg');S[inp.dataset.stamp].noCachet=false;invalidateFinal();save();render(false);toast('Cachet ajouté ✓')}catch(e){toast('Impossible de lire cette image.')}}
-async function onFile3(inp){const f=inp.files[0],j=+inp.dataset.file3;if(!f)return;if(f.size>8*1024*1024){toast('Fichier trop lourd (8 Mo maximum).');inp.value='';return}
+async function onFile3(inp){const f=inp.files[0],j=+inp.dataset.file3;if(!f)return;if(f.size>3*1024*1024){toast('Fichier trop lourd (3 Mo maximum) : envoyez une photo ou un PDF plus léger.');inp.value='';return}
  try{const u=await readURL(f);let data;if(f.type==='application/pdf'){try{await PDFLib.PDFDocument.load(await f.arrayBuffer(),{ignoreEncryption:true})}catch(e){toast('Ce PDF est protégé ou illisible : envoyez une photo ou un autre PDF.');inp.value='';return}data=u}
   else if(/^image\/(jpeg|png)$/.test(f.type)){data=await normImg(u,1800,false)}else{toast('Format non accepté : PDF, JPG ou PNG.');inp.value='';return}
   S.a3.rows[j].file={name:f.name,type:f.type==='application/pdf'?'application/pdf':'image/jpeg',data};invalidateFinal();save();render(false);toast('Justificatif ajouté ✓')}catch(e){toast('Impossible de lire ce fichier.')}}
@@ -324,22 +335,51 @@ async function makeMeta(){const data=JSON.stringify({ent:S.ent,presc:S.presc,ris
  if(S.sign8.consentAt)attLog.push(['Consentement à la signature électronique',S.sign8.consentAt]);
  attLog.push(['Attestation de conformité du document',S.finalAt||'en attente (cochée avant téléchargement)']);
  return{docId:S.docId,hash:await sha256(data),generatedTxt:stamp(now),attLog,ua:navigator.userAgent,tz:`${Intl.DateTimeFormat().resolvedOptions().timeZone||''} (${tzTxt(now)}) – ${navigator.language||''}`}}
-async function makePdf(){const meta=await makeMeta();return await PDFGEN.build(S,meta)}
+async function makePdf(){syncA3();const meta=await makeMeta();return await PDFGEN.build(S,meta)}
 async function buildPreview(){const v=$('#viewer');for(let i=0;i<STEPS.length-1;i++){const e=validate(i);if(e.length&&STEPS[i].id!=='welcome'){v.innerHTML=`<div class="gen" style="color:#fff;flex-direction:column;text-align:center">L’étape « ${esc(STEPS[i].risk!=null?'Risque '+(STEPS[i].risk+1):STEPS[i].nav)} » n’est pas complète.<button type="button" class="btn dl" data-goto="${i}">Compléter cette étape</button></div>`;return}}
  try{const bytes=pdfCache||(pdfCache=await makePdf());if(STEPS[S.cur].id!=='review')return;
   {const w=$('#pdfWorkerSrc');pdfjsLib.GlobalWorkerOptions.workerSrc=(w&&w.textContent.trim())?URL.createObjectURL(new Blob([w.textContent],{type:'text/javascript'})):'lib/pdf.worker.min.js'}
   const pdf=await pdfjsLib.getDocument({data:bytes.slice(0)}).promise;v.innerHTML='';const W=Math.min(v.clientWidth-32,820);
   for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const vp0=page.getViewport({scale:1});const sc=W/vp0.width,dpr=Math.min(2,window.devicePixelRatio||1);const vp=page.getViewport({scale:sc*dpr});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;c.style.width=W+'px';c.setAttribute('aria-label',`Page ${n} sur ${pdf.numPages}`);v.appendChild(c);const lab=document.createElement('div');lab.className='pg';lab.textContent=`${n} / ${pdf.numPages}`;v.appendChild(lab);await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;if(STEPS[S.cur].id!=='review')return}
  }catch(e){console.error(e);v.innerHTML=`<div class="gen" style="color:#fff">Une erreur est survenue lors de la création du PDF : ${esc(e.message)}</div>`}}
+let lastPdf=null;
 async function download(again){const box=$('.final .att');if(!S.finalAt){box.classList.remove('bad');void box.offsetWidth;box.classList.add('bad');toast('Cochez d’abord l’attestation de conformité.');return}
- const btn=$('#dlBtn');btn.textContent='Préparation…';try{const bytes=await makePdf();const name=('PPRV_2027_Eurexpo_'+S.ent.societe).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9 _.-]/g,'').trim().replace(/\s+/g,'_')+'.pdf';
+ const btn=$('#dlBtn');btn.textContent='Préparation…';try{const bytes=again&&lastPdf?lastPdf.bytes:await makePdf();const name=('PPRV_2027_Eurexpo_'+S.ent.societe).normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9 _.-]/g,'').trim().replace(/\s+/g,'_')+'.pdf';
+  lastPdf={bytes,name};
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-  btn.textContent='⬇ Télécharger';$('#dlMsg').innerHTML=`<div class="done"><div class="big"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div><h2 style="color:var(--g9);margin:0 0 8px">Bravo, c’est terminé !</h2><p>Votre Plan de Prévention <b>${esc(name)}</b> a été téléchargé.<br>Retournez-le à votre interlocuteur SEPEL EUREXPO${CONTACT?` à l’adresse <b>${esc(CONTACT)}</b>`:''}.</p><p class="readnote">Le fichier n’apparaît pas ? Regardez dans votre dossier « Téléchargements » ou <button type="button" class="btn sec sm" id="again">téléchargez-le à nouveau</button></p></div>`;
-  if(!again)confetti()}catch(e){console.error(e);btn.textContent='⬇ Télécharger';toast('Erreur lors de la création du PDF.')}}
+  btn.textContent='⬇ Télécharger';if(again)return;
+  $('#dlMsg').innerHTML=`<div class="done"><div class="big"><svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></div><h2 style="color:var(--g9);margin:0 0 8px">Bravo, c’est terminé !</h2><p>Votre Plan de Prévention <b>${esc(name)}</b> a été téléchargé.</p><div id="mailState"></div><p class="readnote">Le fichier n’apparaît pas ? Regardez dans votre dossier « Téléchargements » ou <button type="button" class="btn sec sm" id="again">téléchargez-le à nouveau</button></p></div>`;
+  confetti();sendAndReport(lastPdf)}catch(e){console.error(e);btn.textContent='⬇ Télécharger';toast('Erreur lors de la création du PDF.')}}
+/* ===== Envoi automatique par e-mail (FormSubmit : formulaire classique dans un cadre caché, confirmation par merci.html) ===== */
+function sendMail(bytes,name,fields){return new Promise(res=>{
+ if(bytes.length>9.5*1024*1024)return res('trop');
+ let fin=false;const id='fs'+Date.now(),fr=document.createElement('iframe');fr.name=id;fr.title='envoi';fr.style.display='none';document.body.appendChild(fr);
+ const f=document.createElement('form');f.method='POST';f.enctype='multipart/form-data';f.action='https://formsubmit.co/'+MAIL_TO;f.target=id;f.style.display='none';
+ const add=(n,v)=>{const i=document.createElement('input');i.type='hidden';i.name=n;i.value=v;f.appendChild(i)};
+ add('_captcha','false');add('_template','table');add('_next',new URL('merci.html',location.href).href);Object.entries(fields).forEach(([k,v])=>add(k,v));
+ try{const fi=document.createElement('input');fi.type='file';fi.name='attachment';const dt=new DataTransfer();dt.items.add(new File([bytes],name,{type:'application/pdf'}));fi.files=dt.files;f.appendChild(fi)}catch(e){return res('fichier')}
+ document.body.appendChild(f);
+ const done=v=>{if(fin)return;fin=true;window.removeEventListener('message',onm);clearTimeout(to);setTimeout(()=>{f.remove();fr.remove()},2000);res(v)};
+ const onm=e=>{if(e.data==='pprv-envoye')done('ok')};window.addEventListener('message',onm);
+ const to=setTimeout(()=>done('delai'),45000);
+ fr.addEventListener('load',()=>{let blank=false;try{blank=fr.contentWindow.location.href==='about:blank'}catch(e){}if(!blank)setTimeout(()=>done('nonconf'),3000)});
+ try{f.submit()}catch(e){done('erreur')}})}
+async function sendAndReport(p){const el=$('#mailState');if(!el||!p)return;
+ el.innerHTML=`<div class="gen" style="padding:10px"><span class="spin"></span> Transmission de votre plan à Eurexpo Lyon…</div>`;
+ const fields={_subject:`PPRV 2027 – ${S.ent.societe}`,'Société':S.ent.societe,'Adresse':S.ent.adresse,'Signataire':`${S.sign8.nom} – ${S.sign8.qualite}`,email:S.sign8.email,'Responsable de site':`${S.presc.respNom} – ${S.presc.respTel}`,'Effectif maximum':S.presc.effectif,'Personnel déclaré (annexe 2)':String(nbA2()),'Personnel habilité (annexe 3)':S.a3.concerne==='oui'?String(S.a3.rows.length):'RAS','Identifiant du document':S.docId||'','Fichier':p.name};
+ const r=await sendMail(p.bytes,p.name,fields);
+ if(r==='ok'){el.innerHTML=`<div class="help" style="justify-content:center;text-align:left"><span class="i" aria-hidden="true">✓</span><div><b>Votre Plan de Prévention a bien été transmis à Eurexpo Lyon.</b> Conservez le PDF téléchargé pour vos archives.</div></div>`;return}
+ const why=r==='trop'?'Le document est trop volumineux pour l’envoi automatique (10 Mo maximum).':'L’envoi automatique n’a pas pu être confirmé.';
+ el.innerHTML=`<div class="help warn" style="text-align:left"><span class="i" aria-hidden="true">!</span><div><b>${why}</b><br>Merci d’envoyer le PDF téléchargé par e-mail à <b>${esc(MAIL_TO)}</b> (en pièce jointe).<div class="sigtools"><a class="btn pri sm" href="mailto:${MAIL_TO}?subject=${encodeURIComponent('PPRV 2027 – '+S.ent.societe)}&body=${encodeURIComponent('Bonjour,\n\nVeuillez trouver ci-joint notre Plan de Prévention 2027 complété et signé.\n\nCordialement,\n'+S.sign8.nom+' – '+S.ent.societe)}" style="text-decoration:none">Écrire l’e-mail</a>${r!=='trop'?'<button type="button" class="btn sec sm" id="retryMail">Réessayer l’envoi automatique</button>':''}</div></div></div>`}
+async function testMail(){const m=$('#testMsg');m.innerHTML='<div class="gen" style="padding:8px"><span class="spin"></span> Envoi…</div>';
+ const d=await PDFLib.PDFDocument.create();const p=d.addPage([420,200]);p.drawText('Test - envoi automatique du formulaire PPRV 2027',{x:20,y:100,size:12});const b=await d.save();
+ const r=await sendMail(b,'test_PPRV_2027.pdf',{_subject:'TEST – Formulaire PPRV 2027',Message:'E-mail de test du formulaire Plan de Prévention 2027.'});
+ m.innerHTML=r==='ok'?help('<b>Envoi confirmé.</b> Vérifiez la boîte '+esc(MAIL_TO)+' (et les indésirables).'):help('<b>Envoi non confirmé.</b> Si c’est le premier envoi, un e-mail d’activation FormSubmit a dû arriver dans la boîte '+esc(MAIL_TO)+' : cliquez sur son lien, puis relancez ce test. Sinon, le réseau utilisé bloque peut-être formsubmit.co : essayez depuis un autre réseau (4G).','warn')}
 function confetti(){if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;const c=document.createElement('canvas');c.className='confetti';document.body.appendChild(c);const x=c.getContext('2d');c.width=innerWidth;c.height=innerHeight;const cols=['#00AB89','#004B46','#ffd200','#d90f0f','#1565c0'];const ps=Array.from({length:140},()=>({x:Math.random()*c.width,y:-20-Math.random()*c.height*.5,vx:(Math.random()-.5)*3,vy:2+Math.random()*3,r:Math.random()*6.3,c:cols[Math.random()*5|0],s:5+Math.random()*6}));let t=0;(function f(){x.clearRect(0,0,c.width,c.height);ps.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.r+=.1;x.save();x.translate(p.x,p.y);x.rotate(p.r);x.fillStyle=p.c;x.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);x.restore()});if(++t<220)requestAnimationFrame(f);else c.remove()})()}
 
 /* adresse de retour (à personnaliser) */
-const CONTACT='';
+/* adresse qui reçoit les plans complétés */
+const MAIL_TO='marie.guetat@gl-events.com';
 window.addEventListener('resize',()=>{clearTimeout(window._rz);window._rz=setTimeout(()=>{if(document.getElementById('sig_sign8')||document.getElementById('sig_a2'))bindSig()},200)});
 if(LAYOUT.riskRows.length!==RISKS.length)console.error(`Incohérence : ${RISKS.length} risques dans data.js mais ${LAYOUT.riskRows.length} lignes dans le modèle PDF (layout.json).`);
 render(false);
